@@ -1,0 +1,27 @@
+{
+  "name": "dashy-web",
+  "version": "1.0.0",
+  "description": "Dashy - dragonpilot's All-in-one System Hub for You",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint src/",
+    "build:css": "tailwindcss -i ./src/css/tailwind.css -o ./dist/css/styles.css --minify 2>/dev/null",
+    "dev:css": "tailwindcss -i ./src/css/tailwind.css -o ./dist/css/styles.css --watch",
+    "build": "bun esbuild.config.js && bun run build:css",
+    "clean": "rm -rf dist",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "canvas": "^3.2.1",
+    "sharp": "^0.34.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "@tailwindcss/cli": "^4.1.18",
+    "daisyui": "^5.5.14",
+    "esbuild": "^0.25.9",
+    "eslint": "^9.39.2",
+    "globals": "^17.0.0",
+    "tailwindcss": "^4.1.18"
+  }
+}

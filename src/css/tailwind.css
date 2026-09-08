@@ -1,0 +1,618 @@
+@import "tailwindcss";
+@plugin "daisyui";
+
+/* Geist Mono — the Tesla HUD's canvas text reads it via ctx.font, so
+   we have to declare a face and let the browser preload it before the
+   render loop starts. SIL OFL 1.1, self-hosted at /fonts/. */
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/fonts/GeistMono-Variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+/* Override primary color to winning blue */
+[data-theme="dark"] {
+  --color-primary: oklch(0.55 0.15 230);
+  --color-primary-content: oklch(1 0 0);
+}
+
+/* HUD aesthetic tokens — reused in settings panel so it shares the
+   cluster's visual language instead of feeling like an admin form. */
+:root {
+  --hud-tesla-blue: #5fbef0;
+  --hud-surface-deep: #0a0e15;
+}
+
+/* Settings + panel typography: Geist Mono headers/labels with a
+   distinctive tracking. Body inputs stay sans for legibility. */
+.hud-mono {
+  font-family: 'Geist Mono', monospace;
+  letter-spacing: 0.08em;
+}
+
+.hud-mono-tight {
+  font-family: 'Geist Mono', monospace;
+  letter-spacing: 0.02em;
+}
+
+/* Active sidebar item — Tesla-blue border + faint glow instead of
+   daisyUI's flat primary fill */
+.hud-sidebar-active {
+  position: relative;
+  color: var(--hud-tesla-blue);
+  background: rgba(95, 190, 240, 0.08);
+  box-shadow: inset 0 0 24px rgba(95, 190, 240, 0.06);
+}
+.hud-sidebar-active::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 2px;
+  background: var(--hud-tesla-blue);
+  box-shadow: 0 0 8px rgba(95, 190, 240, 0.6);
+}
+
+/* Panel surface — near-black to match the HUD's deep background.
+   Daisy's base-300 leans grey-blue; ours stays cluster-dark. */
+.hud-panel-surface {
+  background: var(--hud-surface-deep, #0a0e15);
+}
+
+/* Active top-tab — Tesla-blue underline + glow, no big primary fill. */
+.hud-tab-active {
+  background: transparent !important;
+  color: var(--hud-tesla-blue) !important;
+  position: relative;
+  font-weight: 600 !important;
+  box-shadow: inset 0 -2px 0 var(--hud-tesla-blue);
+}
+.hud-tab-active::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: -2px;
+  height: 2px;
+  background: var(--hud-tesla-blue);
+  box-shadow: 0 0 8px rgba(95, 190, 240, 0.6);
+}
+
+/* Section heading inside the settings content area */
+.hud-section-title {
+  font-family: 'Geist Mono', monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 600;
+  font-size: 0.75rem;
+  color: var(--hud-tesla-blue);
+  opacity: 0.85;
+}
+
+/* Custom thin scrollbar that matches the HUD voice */
+.hud-panel-surface ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.hud-panel-surface ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.hud-panel-surface ::-webkit-scrollbar-thumb {
+  background: rgba(95, 190, 240, 0.25);
+  border-radius: 3px;
+}
+.hud-panel-surface ::-webkit-scrollbar-thumb:hover {
+  background: rgba(95, 190, 240, 0.45);
+}
+
+/* Full height layout */
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Scale up UI on mobile/touch devices for better readability */
+/* Use max-height for landscape mode detection (phones in landscape have short height) */
+@media (pointer: coarse) {
+  html {
+    font-size: 18px; /* Increase from default 16px */
+  }
+}
+
+/* Extra scaling for phones in landscape (height < 500px CSS pixels) */
+@media (pointer: coarse) and (max-height: 500px) {
+  html {
+    font-size: 20px;
+  }
+}
+
+/* ===== HUD Page ===== */
+.hud-page {
+  position: fixed;
+  inset: 0;
+  background: var(--hud-surface-deep, #0a0e15);
+}
+
+/* ===== Boot logo overlay ===== */
+/* Sits over the HUD canvas while the cluster reveals underneath.
+   Removed from DOM after the boot sequence completes. Timings here
+   must match TeslaTheme.BOOT_* constants in index.js. */
+.tesla-boot-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  /* Solid dark backdrop hides the cluster underneath during the
+     wordmark display. Whole overlay fades together so the cluster
+     reveals as the backdrop fades to transparent. */
+  background: var(--hud-surface-deep, #0a0e15);
+  animation: tesla-boot-fade 900ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+.tesla-boot-logo {
+  /* Logo image: white dragon + wheel + DASHY text on a black field.
+     mix-blend-mode: screen drops the black square background — only
+     the white pixels add light over the deep-dark boot backdrop, so
+     the logo reads as a clean mark instead of a card. */
+  width: clamp(180px, 28vw, 360px);
+  height: auto;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 0 18px rgba(95, 190, 240, 0.35));
+}
+
+.tesla-boot-subtitle {
+  margin-top: 1.2em;
+  font-family: 'Geist Mono', monospace;
+  font-weight: 300;
+  font-size: clamp(0.7rem, 1.4vw, 1rem);
+  color: rgba(255, 255, 255, 0.45);
+  letter-spacing: 0.5em;
+  padding-left: 0.5em;
+  text-transform: uppercase;
+}
+
+@keyframes tesla-boot-fade {
+  /* In  (0   – 250ms) -> opacity 0 to 1, slight scale up from 0.94 */
+  0%   { opacity: 0;   transform: scale(0.94); }
+  28%  { opacity: 1;   transform: scale(1.00); }
+  /* Hold (250 – 600ms) at full opacity */
+  66%  { opacity: 1;   transform: scale(1.00); }
+  /* Out (600 – 900ms) -> opacity to 0, slight scale up parallax */
+  100% { opacity: 0;   transform: scale(1.06); }
+}
+
+/* HUD mode - flip entire content for windshield projection */
+#hud-page-content.hud-mode {
+  transform: scaleY(-1);
+}
+
+/* ===== Jet-Style Dashboard ===== */
+.dashboard {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  font-family: 'Courier New', monospace;
+  color: #00ff88;
+  text-shadow: 0 0 10px rgba(0, 255, 136, 0.5);
+}
+
+.dashboard.hidden {
+  display: none;
+}
+
+/* Top Bar */
+.dash-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 16px;
+}
+
+.dash-top-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+
+/* Blinkers */
+.blinker {
+  font-size: 36px;
+  opacity: 0.2;
+  transition: opacity 0.15s;
+}
+
+.blinker.active {
+  opacity: 1;
+  color: #00ff88;
+  animation: blink 0.5s infinite;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Compass */
+.compass {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid rgba(0, 255, 136, 0.4);
+  border-radius: 6px;
+  padding: 4px 16px;
+}
+
+.compass-heading {
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.compass-degrees {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+/* Main Dashboard Area */
+.dash-main {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 0 16px;
+  margin-top: -16px;
+}
+
+/* Left Panel */
+.dash-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gear-indicator {
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid rgba(0, 255, 136, 0.4);
+  border-radius: 6px;
+  padding: 4px;
+  width: 60px;
+}
+
+.gear {
+  font-size: 16px;
+  padding: 1px 10px;
+  text-align: center;
+  opacity: 0.3;
+}
+
+.gear.active {
+  opacity: 1;
+  background: rgba(0, 255, 136, 0.2);
+  border-radius: 4px;
+}
+
+.gear.reverse {
+  color: #ff4444;
+  text-shadow: 0 0 10px rgba(255, 68, 68, 0.5);
+}
+
+.cruise-box {
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid rgba(0, 255, 136, 0.4);
+  border-radius: 6px;
+  padding: 4px 10px;
+  text-align: center;
+  min-width: 60px;
+}
+
+.cruise-label {
+  font-size: 9px;
+  opacity: 0.7;
+  margin-bottom: 1px;
+}
+
+.cruise-speed {
+  font-size: 22px;
+  font-weight: bold;
+}
+
+.cruise-status {
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+.cruise-status.set {
+  color: #00ff88;
+  opacity: 1;
+}
+
+/* Center - Speed Display */
+.dash-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.engage-status {
+  font-size: 12px;
+  padding: 4px 16px;
+  border-radius: 16px;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.engage-status.disengaged {
+  background: rgba(100, 100, 100, 0.6);
+  border: 2px solid rgba(150, 150, 150, 0.6);
+  color: #999;
+  text-shadow: none;
+}
+
+.engage-status.engaged {
+  background: rgba(0, 255, 136, 0.2);
+  border: 2px solid rgba(0, 255, 136, 0.8);
+  color: #00ff88;
+  animation: pulse-glow 2s infinite;
+}
+
+.engage-status.override {
+  background: rgba(255, 200, 0, 0.2);
+  border: 2px solid rgba(255, 200, 0, 0.8);
+  color: #ffc800;
+  text-shadow: 0 0 10px rgba(255, 200, 0, 0.5);
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 10px rgba(0, 255, 136, 0.3); }
+  50% { box-shadow: 0 0 20px rgba(0, 255, 136, 0.6); }
+}
+
+.speed-display {
+  text-align: center;
+  background: rgba(0, 0, 0, 0.6);
+  border: 3px solid rgba(100, 100, 100, 0.6);
+  border-radius: 12px;
+  padding: 8px 24px;
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+
+.speed-display.engaged {
+  border-color: rgba(0, 255, 136, 0.8);
+  box-shadow: 0 0 20px rgba(0, 255, 136, 0.4);
+}
+
+.speed-display.override {
+  border-color: rgba(255, 200, 0, 0.8);
+  box-shadow: 0 0 20px rgba(255, 200, 0, 0.4);
+}
+
+.current-speed {
+  font-size: 72px;
+  font-weight: bold;
+  line-height: 1;
+  text-shadow: 0 0 30px rgba(0, 255, 136, 0.5);
+}
+
+.speed-unit {
+  font-size: 16px;
+  opacity: 0.7;
+}
+
+/* Right Panel */
+.dash-right {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+
+.lead-car-box {
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid rgba(0, 255, 136, 0.4);
+  border-radius: 6px;
+  padding: 4px 10px;
+  text-align: center;
+  width: 70px;
+}
+
+.lead-label {
+  font-size: 9px;
+  opacity: 0.7;
+  margin-bottom: 1px;
+}
+
+.lead-distance {
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.lead-speed-rel {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.lead-speed-rel.closing {
+  color: #ff4444;
+  text-shadow: 0 0 10px rgba(255, 68, 68, 0.5);
+}
+
+.lead-speed-rel.opening {
+  color: #44ff44;
+}
+
+/* G-Force Display */
+.gforce-container {
+  background: rgba(0, 0, 0, 0.6);
+  border: 2px solid rgba(0, 255, 136, 0.4);
+  border-radius: 6px;
+  padding: 4px;
+  text-align: center;
+  width: 70px;
+}
+
+.gforce-label {
+  font-size: 9px;
+  opacity: 0.7;
+  margin-bottom: 2px;
+}
+
+.gforce-display {
+  width: 56px;
+  height: 56px;
+  position: relative;
+  margin: 0 auto;
+}
+
+.gforce-grid {
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgba(0, 255, 136, 0.3);
+  border-radius: 50%;
+  position: relative;
+  background: radial-gradient(circle, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0.8) 100%);
+}
+
+.gforce-crosshair-h,
+.gforce-crosshair-v {
+  position: absolute;
+  background: rgba(0, 255, 136, 0.2);
+}
+
+.gforce-crosshair-h {
+  width: 100%;
+  height: 1px;
+  top: 50%;
+  left: 0;
+}
+
+.gforce-crosshair-v {
+  width: 1px;
+  height: 100%;
+  left: 50%;
+  top: 0;
+}
+
+.gforce-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #00ff88;
+  border-radius: 50%;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px rgba(0, 255, 136, 0.8);
+  transition: top 0.1s, left 0.1s;
+}
+
+.gforce-values {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  margin-top: 4px;
+  opacity: 0.7;
+}
+
+/* Bottom Bar */
+.dash-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px 12px;
+}
+
+.stats-row {
+  display: flex;
+  gap: 12px;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(0, 255, 136, 0.3);
+  border-radius: 4px;
+  padding: 4px 10px;
+}
+
+.stat-label {
+  font-size: 9px;
+  opacity: 0.6;
+}
+
+.stat-value {
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.warnings-row {
+  display: flex;
+  gap: 8px;
+}
+
+.warning-icon {
+  font-size: 18px;
+  padding: 4px;
+  background: rgba(255, 68, 68, 0.2);
+  border: 2px solid rgba(255, 68, 68, 0.6);
+  border-radius: 6px;
+  animation: warning-pulse 1s infinite;
+}
+
+.warning-icon.hidden {
+  display: none;
+}
+
+@keyframes warning-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* ===== Bottom Sheet Animations ===== */
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out forwards;
+}
+
+.animate-fade-out {
+  animation: fade-out 0.2s ease-out forwards;
+}
+
+.animate-slide-up {
+  animation: slide-up 0.3s ease-out forwards;
+}
+
+.animate-slide-down {
+  animation: slide-down 0.2s ease-out forwards;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes slide-down {
+  from { transform: translateY(0); }
+  to { transform: translateY(100%); }
+}
+
