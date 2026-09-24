@@ -7,6 +7,7 @@ const PanelOverlay = {
     _contentContainer: null,
     _closeBtn: null,
     _currentTab: 'settings',
+    _chestnutPage: null,
     _isOpen: false,
     _isConnected: false,  // Start disconnected, set to true when the data stream connects
     _hudEnabled: true,  // false when dp_dev_dashy is off
@@ -26,7 +27,11 @@ const PanelOverlay = {
         if (this._accelEqAvailable !== true) {
             this._accelEqAvailable = await this._fetchAccelEqAvailable();
         }
+        if (this._chestnutAvailable !== true) {
+            this._chestnutAvailable = await this._fetchChestnutAvailable();
+        }
         if (initialTab === 'accel' && !this._accelEqAvailable) initialTab = 'settings';
+        if (initialTab === 'chestnut' && !this._chestnutAvailable) initialTab = 'settings';
         this._currentTab = initialTab;
 
         this._createOverlay();
@@ -47,6 +52,18 @@ const PanelOverlay = {
         try {
             const cfg = await Api.get('/api/accel_eq/config');
             return !!(cfg && !cfg.error);
+        } catch {
+            return false;
+        }
+    },
+
+    // The eGPU tab is available iff serverd can find the big-model metafile,
+    // which only exists on builds with the chestnut feature. 404 → no eGPU
+    // hardware support on this build → tab hidden, exactly like Accel EQ.
+    async _fetchChestnutAvailable() {
+        try {
+            const info = await Api.get('/api/chestnut/info');
+            return !!(info && !info.error);
         } catch {
             return false;
         }
@@ -146,6 +163,7 @@ const PanelOverlay = {
                 ${tabBtn('settings', 'settings', tr('Settings'))}
                 ${tabBtn('files', 'folder', tr('Files'))}
                 ${this._accelEqAvailable ? tabBtn('accel', 'gauge', tr('Accel EQ')) : ''}
+                ${this._chestnutAvailable ? tabBtn('chestnut', 'activity', tr('eGPU')) : ''}
             </div>
         `;
 
@@ -236,6 +254,11 @@ const PanelOverlay = {
             this._accelPage.destroy();
             this._accelPage = null;
         }
+        // Same for the eGPU page: it holds a poll interval.
+        if (this._chestnutPage && tab !== 'chestnut') {
+            this._chestnutPage.destroy();
+            this._chestnutPage = null;
+        }
         // Reset to default scrollable layout (settings tab overrides this)
         this._contentWrapper.className = 'flex-1 overflow-y-auto p-3';
         this._contentContainer.className = 'max-w-2xl mx-auto';
@@ -250,6 +273,9 @@ const PanelOverlay = {
                 break;
             case 'accel':
                 await this._loadAccelEqTab();
+                break;
+            case 'chestnut':
+                await this._loadChestnutTab();
                 break;
         }
     },
@@ -567,6 +593,15 @@ const PanelOverlay = {
         // Tear down any previous page instance (live ticker / timers).
         if (this._accelPage) { this._accelPage.destroy(); this._accelPage = null; }
         this._accelPage = AccelEqPage.render(this._contentContainer);
+    },
+
+    // Load eGPU tab
+    async _loadChestnutTab() {
+        if (!this._contentContainer) return;
+        this._contentContainer.className = 'w-full';
+        this._contentContainer.innerHTML = '';
+        if (this._chestnutPage) { this._chestnutPage.destroy(); this._chestnutPage = null; }
+        this._chestnutPage = ChestnutPage.render(this._contentContainer);
     }
 };
 

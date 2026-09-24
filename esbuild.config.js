@@ -244,6 +244,9 @@ const appFiles = [
   'src/js/pages/settings/accel_eq_editor.js',
   'src/js/pages/settings/accel_eq_page.js',
 
+  // Chestnut (eGPU)
+  'src/js/pages/settings/chestnut_page.js',
+
   // Main app (wires everything together)
   'src/js/app.js'
 ];
