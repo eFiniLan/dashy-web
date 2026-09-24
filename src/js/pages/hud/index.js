@@ -7,8 +7,6 @@
 // Track when tab was hidden for background detection
 let tabHiddenTime = 0;
 
-// Flag to disable HUD completely when dp_dev_dashy is false
-let hudDisabled = false;
 
 // Create SubMaster-like object to match Python API
 const sm = {
@@ -84,7 +82,9 @@ async function initHUD(elements) {
     dataStream.init({
         onStatus: updateStatus,
         onData: handleStreamData,
-        isEnabled: () => state.get('ui.hudEnabled') && !hudDisabled
+        // Not gated on the HUD: the stream also feeds the settings and eGPU
+        // pages, and dashyd keeps publishing (at a low rate) with the HUD off.
+        isEnabled: () => true
     });
 
     // Load and initialize Tesla theme
@@ -288,10 +288,9 @@ function _startInitRefreshPoll() {
 
             if (_lastOffroad !== null && !!data.isOffroad !== _lastOffroad) {
                 ConnectionState.setOffroad(!!data.isOffroad);
-                // Coming back onroad: bring the data stream up.
-                if (!data.isOffroad) {
-                    dataStream.connect();
-                }
+                // Ensure the stream is up across the transition in either
+                // direction; connect() is a no-op when it already is.
+                dataStream.connect();
             }
             _lastOffroad = !!data.isOffroad;
         } catch (e) {
@@ -326,13 +325,11 @@ async function findDeviceAndConnect() {
         _lastDashyOn = _initialData.dp_dev_dashy !== false;
         _lastOffroad = !!_initialData.isOffroad;
 
-        // Check if vehicle is offroad
-        if (_initialData.isOffroad) {
-            ConnectionState.setOffroad(true);
-        } else {
-            ConnectionState.setOffroad(false);
-            dataStream.connect();
-        }
+        // Check if vehicle is offroad. The stream comes up either way: dashyd
+        // publishes in both states, and the settings/eGPU pages read it while
+        // parked - which is the only time the eGPU download has anything to say.
+        ConnectionState.setOffroad(!!_initialData.isOffroad);
+        dataStream.connect();
 
         // Keep refreshing both flags so offroad↔onroad and dashy
         // toggles take effect without a page reload.
@@ -344,7 +341,6 @@ async function findDeviceAndConnect() {
 }
 
 function disableHudPage() {
-    hudDisabled = true;
     state.set('ui.hudEnabled', false);
 
     const hudPage = document.getElementById('hud-page');

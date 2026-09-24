@@ -3,14 +3,17 @@
 // device downloads the chunks into a cache outside the git tree. That download
 // only runs while parked, which is exactly when someone is looking at dashy.
 //
-// Polls /api/chestnut/info rather than reading the dashyState stream: the
-// endpoint is served by serverd, which is always up, so the page still answers
-// when dashyd is not running. Nothing here moves fast enough to need the stream.
+// Two sources, deliberately. chestnutStateExt on the stream is what chestnutd is
+// doing right now, and updates as it happens. /api/chestnut/info is what is
+// actually on disk - bytes verified against the metafile's sizes, whether the
+// manifest was written, which build is pinned - and it answers even if chestnutd
+// is not running, which is also what gates the tab existing at all.
 const ChestnutPage = {
-    POLL_MS: 2000,
+    POLL_MS: 10000,   // disk re-read
+    PAINT_MS: 500,    // repaint from the stream
 
     render(container) {
-        const ctx = { timer: null, info: null, failed: false };
+        const ctx = { timer: null, paintTimer: null, info: null, failed: false };
 
         container.innerHTML = '';
         const root = createElement('div', 'w-full');
@@ -68,14 +71,38 @@ const ChestnutPage = {
             </div>`;
         }
 
+        // Live state from the stream, overlaid on the last disk reading. Absent
+        // (HUD-less build, stream not up yet) just means we show disk truth.
+        function merged() {
+            const info = ctx.info;
+            if (!info) return null;
+            const live = (window.sm || {})['chestnutStateExt'];
+            if (!live) return info;
+            return {
+                ...info,
+                detail: live.detail || info.detail,
+                chunksDone: live.chunksDone || info.chunksDone,
+                chunksTotal: live.chunksTotal || info.chunksTotal,
+                bytesDone: live.bytesDone || info.bytesDone,
+                bytesTotal: live.bytesTotal || info.bytesTotal,
+                ready: live.state === 'ready' || info.ready,
+            };
+        }
+
+        function paint() {
+            const info = merged();
+            if (!info) return;
+            renderStatus(info);
+            renderDetail(info);
+        }
+
         async function poll() {
             try {
                 const info = await Api.get('/api/chestnut/info');
                 if (!info || info.error) throw new Error('unavailable');
                 ctx.info = info;
                 ctx.failed = false;
-                renderStatus(info);
-                renderDetail(info);
+                paint();
             } catch {
                 // Keep the last good values on a transient failure; only say so
                 // when we never had any.
@@ -89,11 +116,15 @@ const ChestnutPage = {
 
         statusCard.innerHTML = '<div class="text-center p-4"><span class="loading loading-spinner loading-md"></span></div>';
         poll();
+        // Repaint from the stream often; re-read disk rarely - it costs an HTTP
+        // round trip and a directory stat per chunk, and none of it moves fast.
+        ctx.paintTimer = setInterval_tracked(paint, ChestnutPage.PAINT_MS);
         ctx.timer = setInterval_tracked(poll, ChestnutPage.POLL_MS);
 
         return {
             destroy() {
                 if (ctx.timer) { clearInterval_tracked(ctx.timer); ctx.timer = null; }
+                if (ctx.paintTimer) { clearInterval_tracked(ctx.paintTimer); ctx.paintTimer = null; }
             },
         };
     },
