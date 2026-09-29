@@ -681,7 +681,7 @@ function createSettingItem(setting) {
     // Remote settings arrive already translated (server-side, as HTML); local
     // settings carry English literals, so translate them client-side via tr().
     const labelStr = setting.label || setting.title;
-    const labelText = createElement('p', 'font-medium flex-1 text-base', {
+    const labelText = createElement('p', 'font-medium flex-1 min-w-0 text-base', {
         [isRemote ? 'innerHTML' : 'textContent']: isRemote ? labelStr : tr(labelStr)
     });
     topRow.appendChild(labelText);

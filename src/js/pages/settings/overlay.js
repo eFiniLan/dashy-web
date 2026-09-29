@@ -286,7 +286,7 @@ const PanelOverlay = {
 
         // Override wrapper for split-pane (flex container, children scroll independently)
         this._contentWrapper.className = 'flex-1 flex flex-col min-h-0 overflow-hidden';
-        this._contentContainer.className = 'flex flex-1 min-h-0 w-full';
+        this._contentContainer.className = 'flex flex-1 min-h-0 min-w-0 w-full';
         this._contentContainer.innerHTML = '';
 
         // --- Sidebar --- (width set by the collapse logic below)
@@ -295,7 +295,8 @@ const PanelOverlay = {
         );
 
         // --- Content area ---
-        const contentArea = createElement('div', 'flex-1 overflow-y-auto p-4');
+        const contentArea = createElement('div',
+            'flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 md:p-4');
 
         // Fetch settings (the response also carries language-switcher metadata).
         let remoteSections = [];
@@ -347,7 +348,8 @@ const PanelOverlay = {
             container.style.display = i === 0 ? '' : 'none';
 
             // Settings card (section title is in sidebar, not repeated here)
-            const card = createElement('div', 'card bg-base-200 divide-y divide-base-content/10');
+            const card = createElement('div',
+                'card bg-base-200 divide-y divide-base-content/10 min-w-0');
             renderSectionContent(section, card);
             // Language switch lives in the Device section (a row in its card).
             if (langAvailable && section.title === 'Device') {
