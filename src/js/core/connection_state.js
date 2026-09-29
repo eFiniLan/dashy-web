@@ -104,10 +104,13 @@ const ConnectionState = {
             return;
         }
 
-        // Rule 2.5: offroad -> settings with no close button
+        // Rule 2.5: offroad -> settings with no close button. Same surface as
+        // Rule 2: there is no HUD to close to, so the button hides rather than
+        // showing the "reconnecting" spinner (the stream is fine, just idle).
         if (this._isOffroad) {
             if (window.PanelOverlay) {
-                PanelOverlay.setConnected(false);
+                PanelOverlay.setConnected(this._streamUp);
+                PanelOverlay.setHudEnabled(false);
                 if (!PanelOverlay._isOpen) {
                     PanelOverlay.show('settings');
                 }

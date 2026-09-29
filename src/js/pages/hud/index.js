@@ -197,6 +197,16 @@ function setCanvasSize(screenState) {
 function handleStreamData(topic, data) {
     const now = Date.now();
 
+    // On/offroad and the HUD toggle ride on the stream: deviceState at 1Hz even
+    // offroad, and dashyd's display block carries dp_dev_dashy. ConnectionState
+    // then switches the surface (HUD vs settings overlay) - no polling.
+    if (topic === 'deviceState' && data) {
+        _setOffroad(!data.started);
+    } else if (topic === 'display' && data) {
+        _setDashyOn(data.hudEnabled !== false);
+        return;
+    }
+
     // Update sm object
     sm[topic] = data;
     sm.recv_frame[topic] = sm.frame;
@@ -267,40 +277,20 @@ function cleanup() {
 
 // Store initial data for later stream connection
 let _initialData = null;
-let _initPollTimer = null;
 let _lastOffroad = null;
 let _lastDashyOn = null;
 
-// Periodically refresh dp_dev_dashy + isOffroad so the client reacts
-// to the car going on/offroad and to dashy being toggled, not just
-// the initial /api/init reply. ConnectionState rules then handle the
-// surface change (HUD vs settings overlay).
-function _startInitRefreshPoll() {
-    clearInterval_tracked(_initPollTimer);
-    _initPollTimer = setInterval_tracked(async () => {
-        try {
-            const data = await Api.init();
+// Only forward a change: ConnectionState._update re-evaluates the whole surface.
+function _setOffroad(offroad) {
+    if (offroad === _lastOffroad) return;
+    _lastOffroad = offroad;
+    ConnectionState.setOffroad(offroad);
+}
 
-            if (_lastDashyOn !== null && data.dp_dev_dashy !== _lastDashyOn) {
-                ConnectionState.setDashyOn(data.dp_dev_dashy !== false);
-            }
-            _lastDashyOn = data.dp_dev_dashy !== false;
-
-            if (_lastOffroad !== null && !!data.isOffroad !== _lastOffroad) {
-                ConnectionState.setOffroad(!!data.isOffroad);
-                // Ensure the stream is up across the transition in either
-                // direction; connect() is a no-op when it already is.
-                dataStream.connect();
-            }
-            _lastOffroad = !!data.isOffroad;
-        } catch (e) {
-            // Server went down — bail out of polling; findDeviceAndConnect
-            // will retry from the top.
-            clearInterval_tracked(_initPollTimer);
-            _initPollTimer = null;
-            ConnectionState.onServerFailed();
-        }
-    }, 5000);
+function _setDashyOn(on) {
+    if (on === _lastDashyOn) return;
+    _lastDashyOn = on;
+    ConnectionState.setDashyOn(on);
 }
 
 async function findDeviceAndConnect() {
@@ -316,24 +306,14 @@ async function findDeviceAndConnect() {
         // when onServerConnected() calls reload() while settings tab is loading)
         ConnectionState.onServerConnected();
 
-        // Check if HUD is enabled via dp_dev_dashy
-        if (_initialData.dp_dev_dashy === false) {
-            ConnectionState.setDashyOn(false);
-        }
-
-        // Track initial values so the refresh poll can detect transitions
-        _lastDashyOn = _initialData.dp_dev_dashy !== false;
-        _lastOffroad = !!_initialData.isOffroad;
-
-        // Check if vehicle is offroad. The stream comes up either way: dashyd
-        // publishes in both states, and the settings/eGPU pages read it while
-        // parked - which is the only time the eGPU download has anything to say.
-        ConnectionState.setOffroad(!!_initialData.isOffroad);
+        // Initial dp_dev_dashy + offroad from /api/init; the stream keeps them
+        // fresh from here (see handleStreamData). The stream comes up either way:
+        // dashyd publishes in both states, and the settings/eGPU pages read it
+        // while parked - the only time the eGPU download has anything to say.
+        _lastDashyOn = _lastOffroad = null;
+        _setDashyOn(_initialData.dp_dev_dashy !== false);
+        _setOffroad(!!_initialData.isOffroad);
         dataStream.connect();
-
-        // Keep refreshing both flags so offroad↔onroad and dashy
-        // toggles take effect without a page reload.
-        _startInitRefreshPoll();
     } catch (e) {
         console.error('[Init] Failed to connect:', e);
         ConnectionState.onServerFailed();

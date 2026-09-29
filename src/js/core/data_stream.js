@@ -171,7 +171,7 @@ function _processMessage(jsonString) {
 
         if (msg.ts !== undefined && _callbacks.onData) {
             for (const topic of Object.keys(msg)) {
-                if (topic === 'ts' || topic === 'display') continue;
+                if (topic === 'ts') continue;
                 _callbacks.onData(topic, msg[topic]);
             }
         }
