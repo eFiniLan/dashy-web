@@ -1,22 +1,18 @@
 // API Client - Centralized API handling with retries and error handling
 
 const Api = (function() {
-    const PORT = 5088;
     const TIMEOUT = 5000;
     const MAX_RETRIES = 2;
     const RETRY_DELAY = 1000;
 
-    let _host = null;
-
     function getHost() {
-        if (!_host) _host = window.location.hostname;
-        return _host;
+        return window.location.hostname;
     }
 
     function getBaseUrl() {
-        // Use same protocol as the page (http or https)
-        const protocol = window.location.protocol;
-        return `${protocol}//${getHost()}:${PORT}`;
+        // The page and the API come from the same serverd, so the same origin -
+        // whatever port or proxy it was reached through (the stream already does this).
+        return window.location.origin;
     }
 
     async function request(endpoint, options = {}) {
@@ -24,7 +20,9 @@ const Api = (function() {
             method = 'GET',
             body = null,
             timeout = TIMEOUT,
-            retries = MAX_RETRIES
+            // A POST that 500s after its side effect must not run twice (ssh_key_set,
+            // model select, habit reset); reads are safe to retry.
+            retries = method === 'GET' ? MAX_RETRIES : 0
         } = options;
 
         const url = `${getBaseUrl()}${endpoint}`;
