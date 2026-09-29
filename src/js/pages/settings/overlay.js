@@ -10,7 +10,8 @@ const PanelOverlay = {
     _chestnutPage: null,
     _isOpen: false,
     _isConnected: false,  // Start disconnected, set to true when the data stream connects
-    _hudEnabled: true,  // false when dp_dev_dashy is off
+    _hudEnabled: true,  // false when there is no HUD to close to: dp_dev_dashy off, or offroad
+    _keyHandler: null,
 
     // Show the overlay with optional initial tab
     async show(initialTab = 'settings') {
@@ -24,12 +25,13 @@ const PanelOverlay = {
         // tabs so we never show a tab whose edits can't be saved. Cache only a
         // positive result (availability is deploy-time) — re-probe otherwise so
         // a transient failure on a disconnected first open can recover.
-        if (this._accelEqAvailable !== true) {
-            this._accelEqAvailable = await this._fetchAccelEqAvailable();
-        }
-        if (this._chestnutAvailable !== true) {
-            this._chestnutAvailable = await this._fetchChestnutAvailable();
-        }
+        // Probed together, and without retries: these are reads, and with the
+        // server flaky the panel must still appear promptly (retries would hold
+        // it for 3 attempts x 5s each, twice over).
+        [this._accelEqAvailable, this._chestnutAvailable] = await Promise.all([
+            this._accelEqAvailable === true || this._fetchAccelEqAvailable(),
+            this._chestnutAvailable === true || this._fetchChestnutAvailable(),
+        ]);
         if (initialTab === 'accel' && !this._accelEqAvailable) initialTab = 'settings';
         if (initialTab === 'chestnut' && !this._chestnutAvailable) initialTab = 'settings';
         this._currentTab = initialTab;
@@ -50,7 +52,7 @@ const PanelOverlay = {
     // registered (so saves work). 404 / error → unavailable.
     async _fetchAccelEqAvailable() {
         try {
-            const cfg = await Api.get('/api/accel_eq/config');
+            const cfg = await Api.get('/api/accel_eq/config', { retries: 0 });
             return !!(cfg && !cfg.error);
         } catch {
             return false;
@@ -62,23 +64,26 @@ const PanelOverlay = {
     // hardware support on this build → tab hidden, exactly like Accel EQ.
     async _fetchChestnutAvailable() {
         try {
-            const info = await Api.get('/api/chestnut/info');
+            const info = await Api.get('/api/chestnut/info', { retries: 0 });
             return !!(info && !info.error);
         } catch {
             return false;
         }
     },
 
-    // Hide the overlay (only if connected or HUD disabled)
+    // Hide the overlay. Closing means "show the HUD", so it needs a HUD to show:
+    // the toggle on, a drive in progress, and the stream up. The X button is
+    // hidden or a spinner in the other states, but Escape lands here too.
     hide() {
         if (!this._isOpen) return;
-        // Can't close if HUD is enabled but not connected
-        if (this._hudEnabled && !this._isConnected) return;
+        if (!this._hudEnabled || !this._isConnected) return;
 
         this._isOpen = false;
         WakeLock.setWanted(true);   // back to the visualization — keep the screen awake
 
         if (this._accelPage) { this._accelPage.destroy(); this._accelPage = null; }
+        if (this._chestnutPage) { this._chestnutPage.destroy(); this._chestnutPage = null; }
+        if (this._keyHandler) { document.removeEventListener('keydown', this._keyHandler); this._keyHandler = null; }
 
         if (this._overlay && this._overlay.parentNode) {
             this._overlay.classList.add('animate-fade-out');
@@ -100,7 +105,7 @@ const PanelOverlay = {
         this._updateCloseButton();
     },
 
-    // Set HUD enabled state (false when dp_dev_dashy is off)
+    // Set HUD enabled state (false when dp_dev_dashy is off or the car is offroad)
     setHudEnabled(enabled) {
         this._hudEnabled = enabled;
         this._updateCloseButton();
@@ -112,7 +117,7 @@ const PanelOverlay = {
         if (!this._closeBtn) return;
 
         if (!this._hudEnabled) {
-            // dp_dev_dashy OFF: no close button, settings is main view
+            // No HUD behind the panel (dp_dev_dashy off, or offroad): settings is the main view
             this._closeBtn.style.display = 'none';
         } else if (this._isConnected) {
             // Connected: show X, can close
@@ -192,14 +197,9 @@ const PanelOverlay = {
         this._overlay.appendChild(header);
         this._overlay.appendChild(this._contentWrapper);
 
-        // Close on escape key
-        const handleKeydown = (e) => {
-            if (e.key === 'Escape') {
-                this.hide();
-                document.removeEventListener('keydown', handleKeydown);
-            }
-        };
-        document.addEventListener('keydown', handleKeydown);
+        // Close on escape key (removed in hide(), whichever way the panel closes)
+        this._keyHandler = (e) => { if (e.key === 'Escape') this.hide(); };
+        document.addEventListener('keydown', this._keyHandler);
 
         // Add animations if not present
         if (!document.getElementById('panel-overlay-styles')) {
