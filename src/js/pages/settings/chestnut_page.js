@@ -12,6 +12,37 @@ const ChestnutPage = {
     POLL_MS: 10000,   // disk re-read
     PAINT_MS: 500,    // repaint from the stream
 
+    // What to say first. `state` is chestnutd's live word when the stream has one
+    // (idle/checking/downloading/ready/blocked/failed); without it the disk
+    // reading has to be interpreted.
+    headline(info) {
+        if (info.ready || info.state === 'ready') return { text: tr('Model ready'), cls: 'text-success' };
+        if (info.state === 'failed') return { text: tr('Download failed'), cls: 'text-error' };
+        if (info.state === 'blocked') return { text: tr('Download blocked'), cls: 'text-warning' };
+        if (!info.present) return { text: tr('No eGPU detected'), cls: 'text-base-content/60' };
+        if (!info.enabled) return { text: tr('Download disabled'), cls: 'text-base-content/60' };
+        if (info.state === 'checking') return { text: tr('Checking'), cls: 'text-info' };
+        if (info.bytesTotal && info.bytesDone >= info.bytesTotal) return { text: tr('Verifying'), cls: 'text-info' };
+        return { text: tr('Downloading'), cls: 'text-info' };
+    },
+
+    // Live stream state overlaid on the last disk reading. A live 0 is a real
+    // value (a fresh download after a superseded model), so only null/undefined
+    // fall back to disk.
+    merge(info, live) {
+        if (!live) return info;
+        return {
+            ...info,
+            state: live.state,
+            detail: live.detail || info.detail,
+            chunksDone: live.chunksDone ?? info.chunksDone,
+            chunksTotal: live.chunksTotal ?? info.chunksTotal,
+            bytesDone: live.bytesDone ?? info.bytesDone,
+            bytesTotal: live.bytesTotal ?? info.bytesTotal,
+            ready: live.state === 'ready' || info.ready,
+        };
+    },
+
     render(container) {
         const ctx = { timer: null, paintTimer: null, info: null, failed: false };
 
@@ -31,17 +62,9 @@ const ChestnutPage = {
 
         const fmtMB = (b) => `${Math.round((b || 0) / 1048576)} MB`;
 
-        function headline(info) {
-            if (!info.present && !info.ready) return { text: tr('No eGPU detected'), cls: 'text-base-content/60' };
-            if (info.ready) return { text: tr('Model ready'), cls: 'text-success' };
-            if (!info.enabled) return { text: tr('Download disabled'), cls: 'text-base-content/60' };
-            if (info.bytesTotal && info.bytesDone >= info.bytesTotal) return { text: tr('Verifying'), cls: 'text-info' };
-            return { text: tr('Downloading'), cls: 'text-info' };
-        }
-
         function renderStatus(info) {
             const pct = info.bytesTotal ? Math.floor((info.bytesDone / info.bytesTotal) * 100) : 0;
-            const h = headline(info);
+            const h = ChestnutPage.headline(info);
             // The bar is hidden once ready: a permanently full progress bar reads
             // like something is still happening.
             const bar = info.ready ? '' : `
@@ -50,8 +73,13 @@ const ChestnutPage = {
                     <span>${fmtMB(info.bytesDone)} / ${fmtMB(info.bytesTotal)}</span>
                     <span>${info.chunksDone} / ${info.chunksTotal} ${tr('chunks')} &middot; ${pct}%</span>
                 </div>`;
-            const detail = info.detail ? `<div class="text-sm text-base-content/70 mt-2">${info.detail}</div>` : '';
-            statusCard.innerHTML = `<div class="text-lg font-semibold ${h.cls}">${h.text}</div>${detail}${bar}`;
+            statusCard.innerHTML = `<div class="text-lg font-semibold ${h.cls}">${h.text}</div>${bar}`;
+            if (info.detail) {
+                // detail carries chestnutd's last error text, which quotes the
+                // server's reply - never markup, so it goes in as text.
+                const d = createElement('div', 'text-sm text-base-content/70 mt-1', { textContent: info.detail });
+                statusCard.insertBefore(d, statusCard.children[1] || null);
+            }
         }
 
         function row(label, value) {
@@ -71,26 +99,9 @@ const ChestnutPage = {
             </div>`;
         }
 
-        // Live state from the stream, overlaid on the last disk reading. Absent
-        // (HUD-less build, stream not up yet) just means we show disk truth.
-        function merged() {
-            const info = ctx.info;
-            if (!info) return null;
-            const live = (window.sm || {})['chestnutStateExt'];
-            if (!live) return info;
-            return {
-                ...info,
-                detail: live.detail || info.detail,
-                chunksDone: live.chunksDone || info.chunksDone,
-                chunksTotal: live.chunksTotal || info.chunksTotal,
-                bytesDone: live.bytesDone || info.bytesDone,
-                bytesTotal: live.bytesTotal || info.bytesTotal,
-                ready: live.state === 'ready' || info.ready,
-            };
-        }
-
         function paint() {
-            const info = merged();
+            // Absent live state (stream not up yet) just means we show disk truth.
+            const info = ctx.info && ChestnutPage.merge(ctx.info, (window.sm || {})['chestnutStateExt']);
             if (!info) return;
             renderStatus(info);
             renderDetail(info);
