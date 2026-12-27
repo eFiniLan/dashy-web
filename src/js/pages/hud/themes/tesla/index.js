@@ -7,7 +7,6 @@ class TeslaTheme {
         this._canvas = null;
         this._ctx = null;
         this._alertRenderer = new AlertRenderer();
-        this._clickOverlay = null;
         this._bootStartTs = 0;
         this._bootOverlay = null;
     }
@@ -26,30 +25,6 @@ class TeslaTheme {
         this._enabled = true;
 
         const hudContent = document.getElementById('hud-page-content');
-
-        // Transparent full-width click overlay (canvas has pointer-events: none)
-        this._clickOverlay = document.createElement('div');
-        this._clickOverlay.style.cssText = `
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 10;
-            pointer-events: auto;
-        `;
-        this._clickOverlay.addEventListener('click', (e) => {
-            const canvasRect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / canvasRect.width;
-            const scaleY = canvas.height / canvasRect.height;
-            const x = (e.clientX - canvasRect.left) * scaleX;
-            const y = (e.clientY - canvasRect.top) * scaleY;
-
-            if (HudRenderer.hitTestSetSpeed(x, y)) {
-                this._toggleExperimentalMode();
-            }
-        });
-        hudContent.appendChild(this._clickOverlay);
 
         SettingsButton.create(hudContent);
 
@@ -99,37 +74,12 @@ class TeslaTheme {
 
     destroy() {
         this._enabled = false;
-        if (this._clickOverlay && this._clickOverlay.parentNode) {
-            this._clickOverlay.parentNode.removeChild(this._clickOverlay);
-            this._clickOverlay = null;
-        }
         if (this._bootOverlay && this._bootOverlay.parentNode) {
             this._bootOverlay.parentNode.removeChild(this._bootOverlay);
             this._bootOverlay = null;
         }
         if (this._alertRenderer) this._alertRenderer.destroy();
         // SettingsButton cleanup handled by orchestrator
-    }
-
-    async _toggleExperimentalMode() {
-        if (!window.sm?.selfdriveState) return;
-
-        const newMode = !window.sm.selfdriveState.experimentalMode;
-
-        try {
-            const response = await fetch('/api/settings/params/ExperimentalMode', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ value: newMode })
-            });
-
-            if (response.ok) {
-                // Update local state immediately for responsive UI
-                window.sm.selfdriveState.experimentalMode = newMode;
-            }
-        } catch (e) {
-            console.error('[TeslaTheme] Failed to toggle experimental mode:', e);
-        }
     }
 }
 

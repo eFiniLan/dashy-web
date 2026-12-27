@@ -351,16 +351,6 @@ if (fs.existsSync('src/icons/dashy.png')) {
   fs.copyFileSync('src/icons/dashy.png', 'dist/icons/dashy.png');
 }
 
-// Copy experimental mode icons
-if (fs.existsSync('src/icons/exp')) {
-  fs.mkdirSync('dist/icons/exp', { recursive: true });
-  for (const file of fs.readdirSync('src/icons/exp')) {
-    if (file.endsWith('.png')) {
-      fs.copyFileSync(`src/icons/exp/${file}`, `dist/icons/exp/${file}`);
-    }
-  }
-}
-
 console.log('✅ Build complete! Files are in dist/');
 console.log('📊 Bundle sizes:');
 const appSize = fs.statSync('dist/js/app.js').size;

@@ -24,8 +24,6 @@ const HudRenderer = {
     UNIT_FONT_MIN: 14,
     SET_SPEED_NUMBER_SIZE: 44,   // The cruise target inside the circle
     SET_SPEED_NUMBER_MIN: 26,
-    SET_SPEED_EXP_SIZE: 18,      // Small "EXP" label inside circle below number
-    SET_SPEED_EXP_MIN: 12,
     SET_SPEED_RADIUS: 52,        // Compact — leaves room below for the road viz
     SET_SPEED_RADIUS_MIN: 32,
     BADGE_FONT_SIZE: 20,
@@ -89,7 +87,7 @@ const HudRenderer = {
     // Per-element alpha that lerps toward 1 when shown, 0 when hidden,
     // so state changes (engage/disengage cruise, gear change, ALKA on)
     // fade instead of popping.
-    // All HUD state transitions (set-speed, EXP, gear, ALKA, wheel,
+    // All HUD state transitions (set-speed, gear, ALKA, wheel,
     // gas-override dim) fade in/out over ~100ms. Single rate, applied
     // symmetrically — keeps the cluster crisp.
     STATE_FADE_RATE: 0.4,
@@ -107,7 +105,6 @@ const HudRenderer = {
     SYSWARN_COLOR_NOTICE:  '#f6c44e',
     _setSpeedAlpha: 0,
     _gearAlpha: 0,
-    _expAlpha: 0,
     _alkaAlpha: 0,
     _wheelAlpha: 0,
     _gasOverrideDim: 1.0,
@@ -136,8 +133,6 @@ const HudRenderer = {
     _lastUnit: '',
     _lastIsMetric: null,
 
-    // Click target bounds (for set speed tap to toggle exp mode)
-    _setSpeedBounds: null,
 
     _filterUpdate(current, target, rate) {
         return current + (target - current) * rate;
@@ -285,10 +280,8 @@ const HudRenderer = {
         const setSpeed = carState.setSpeed;
         const cruiseSet = setSpeed !== undefined && setSpeed !== 255;
         const showSetSpeed = engaged && cruiseSet;
-        const showExp = showSetSpeed && !!selfdriveState?.experimentalMode;
 
         this._setSpeedAlpha = this._filterUpdate(this._setSpeedAlpha, showSetSpeed ? 1 : 0, this.STATE_FADE_RATE);
-        this._expAlpha = this._filterUpdate(this._expAlpha, showExp ? 1 : 0, this.STATE_FADE_RATE);
 
         // While the driver is pressing gas, ACC is overridden — fade
         // the set-speed (but don't hide it) so the cluster signals
@@ -311,11 +304,6 @@ const HudRenderer = {
         const circleY = speedY + this._speedFontPx / 2;
 
         if (this._setSpeedAlpha > 0.02) {
-            const tapRadius = radius * 1.4;
-            this._setSpeedBounds = showSetSpeed
-                ? { x: circleX, y: circleY, radius: tapRadius }
-                : null;
-
             // Gentle breathing pulse while engaged. Multiplied by the
             // gas-override dim so the whole ring softens while the
             // driver pushes through the set speed.
@@ -340,27 +328,11 @@ const HudRenderer = {
             const displayValue = showSetSpeed ? setSpeed : this._lastSetSpeedValue;
             if (displayValue !== undefined && displayValue !== null) {
                 this._lastSetSpeedValue = showSetSpeed ? setSpeed : this._lastSetSpeedValue;
-                if (this._expAlpha > 0.02) {
-                    ctx.font = this._setSpeedFont;
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillText(displayValue.toString(), circleX, circleY - radius * 0.12 * this._expAlpha);
-
-                    ctx.save();
-                    ctx.globalAlpha = this._setSpeedAlpha * this._expAlpha * this._gasOverrideDim;
-                    const expPx = this._floorPx(this.SET_SPEED_EXP_SIZE, scale, this.SET_SPEED_EXP_MIN);
-                    ctx.font = `bold ${expPx}px "Geist Mono", monospace`;
-                    ctx.fillStyle = `rgba(255,255,255,${this.GEAR_ALPHA})`;
-                    ctx.fillText('EXP', circleX, circleY + radius * 0.48);
-                    ctx.restore();
-                } else {
-                    ctx.font = this._setSpeedFont;
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillText(displayValue.toString(), circleX, circleY);
-                }
+                ctx.font = this._setSpeedFont;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(displayValue.toString(), circleX, circleY);
             }
             ctx.restore();
-        } else {
-            this._setSpeedBounds = null;
         }
 
         // --- Steering wheel indicator (RIGHT of speed) ---
@@ -703,14 +675,6 @@ const HudRenderer = {
 
         ctx.fillStyle = grad;
         ctx.fillRect(x, rect.y, panelWidth, rect.height);
-    },
-
-    // Check if a click is within the set speed circle
-    hitTestSetSpeed(x, y) {
-        if (!this._setSpeedBounds) return false;
-        const dx = x - this._setSpeedBounds.x;
-        const dy = y - this._setSpeedBounds.y;
-        return (dx * dx + dy * dy) <= (this._setSpeedBounds.radius * this._setSpeedBounds.radius);
     }
 };
 
